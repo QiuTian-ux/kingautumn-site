@@ -64,57 +64,166 @@ def new_address(db):
 PAGE = """<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>临时邮箱生成器</title>
+<title>WinterMail · 临时邮箱</title>
 <style>
-body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
-background:#171310;color:#f5e9dc;margin:0;padding:24px}
-.wrap{max-width:720px;margin:0 auto}
-h1{font-size:28px} .sub{color:#c9ab84}
-button{background:#e08a3c;color:#1a120b;border:0;border-radius:10px;
-padding:10px 18px;font-size:15px;cursor:pointer;font-weight:600}
-.card{background:#241c15;border:1px solid #3d2f21;border-radius:14px;
-padding:16px;margin:12px 0}
-.addr{font-size:17px;font-weight:600;color:#ffc98a;word-break:break-all}
-.meta{color:#b99b78;font-size:13px;margin-top:4px}
-.msg{border-top:1px solid #3d2f21;padding:10px 0}
-.msg b{color:#f0ddc4} .msg pre{white-space:pre-wrap;color:#d8c3a5}
-</style></head><body><div class="wrap">
-<h1>📮 临时邮箱生成器</h1>
-<p class="sub">最多 50 个邮箱 · 每个有效期 7 天 · 到期自动销毁</p>
-<button onclick="createBox()">生成新邮箱</button>
-<span id="tip" class="meta"></span>
-<div id="list"></div>
-</div><script>
-async function api(path, opts){const r=await fetch(path,opts);return r.json()}
+:root{--bg:#f6f8fc;--panel:#fff;--line:#e1e6ef;--text:#202124;--muted:#5f6368;
+--blue:#1a73e8;--blue-dark:#1557b0;--hover:#f0f4f9;--active:#d3e3fd;--chip:#e8f0fe}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+background:var(--bg);color:var(--text);height:100vh;display:flex;flex-direction:column}
+header{height:64px;display:flex;align-items:center;gap:16px;padding:0 20px;background:var(--bg)}
+.logo{font-size:22px;font-weight:600;display:flex;align-items:center;gap:10px;white-space:nowrap}
+.logo .mark{width:38px;height:38px;border-radius:10px;background:linear-gradient(135deg,#f9ab78,#e8710a);
+display:flex;align-items:center;justify-content:center;font-size:20px}
+.search{flex:1;max-width:640px;display:flex;align-items:center;gap:8px;background:#eaf1fb;
+border-radius:24px;padding:10px 18px}
+.search input{border:0;background:transparent;outline:0;font-size:15px;width:100%}
+.domain{color:var(--muted);font-size:14px;white-space:nowrap}
+main{flex:1;display:grid;grid-template-columns:280px 380px 1fr;gap:0;min-height:0;padding:0 12px 12px}
+aside,.list,.reader{background:var(--panel);border:1px solid var(--line);min-height:0;overflow:auto}
+aside{border-radius:16px 0 0 16px;padding:16px 12px}
+.list{border-left:0}.reader{border-left:0;border-radius:0 16px 16px 0;padding:24px 28px}
+.compose{width:100%;background:#c2e7ff;border:0;border-radius:16px;padding:14px;font-size:15px;
+font-weight:600;cursor:pointer;margin-bottom:18px}
+.compose:hover{box-shadow:0 1px 4px rgba(0,0,0,.25)}
+.nav{padding:8px 12px;border-radius:0 20px 20px 0;font-size:14px;color:var(--muted)}
+.nav b{color:var(--text)}
+h3{font-size:12px;letter-spacing:.08em;color:var(--muted);margin:18px 12px 8px;text-transform:uppercase}
+.box{padding:10px 12px;border-radius:12px;cursor:pointer;margin-bottom:4px}
+.box:hover{background:var(--hover)}.box.sel{background:var(--active)}
+.box .a{font-size:14px;font-weight:600;word-break:break-all}
+.box .m{font-size:12px;color:var(--muted);margin-top:3px;display:flex;justify-content:space-between}
+.badge{background:var(--chip);color:var(--blue-dark);border-radius:10px;padding:0 7px;font-weight:600}
+.toolbar{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line);
+position:sticky;top:0;background:var(--panel);z-index:2}
+.toolbar .title{font-weight:600;flex:1;word-break:break-all}
+button.ghost{background:transparent;border:1px solid var(--line);border-radius:18px;
+padding:6px 14px;cursor:pointer;font-size:13px}
+button.ghost:hover{background:var(--hover)}
+button.primary{background:var(--blue);color:#fff;border:0;border-radius:18px;padding:7px 16px;cursor:pointer}
+.msg{display:flex;gap:12px;padding:14px 16px;border-bottom:1px solid #eef1f6;cursor:pointer}
+.msg:hover{background:var(--hover)}.msg.sel{background:#e8f0fe}
+.avatar{width:38px;height:38px;border-radius:50%;background:#7b1fa2;color:#fff;flex:none;
+display:flex;align-items:center;justify-content:center;font-weight:600}
+.msg .from{font-size:14px;font-weight:600;display:flex;justify-content:space-between;gap:8px}
+.msg .time{font-size:12px;color:var(--muted);font-weight:400;white-space:nowrap}
+.msg .subj{font-size:14px;margin-top:2px}
+.msg .prev{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:280px}
+.empty{padding:48px 24px;text-align:center;color:var(--muted)}
+.empty .big{font-size:44px;margin-bottom:12px}
+.reader h2{margin:0 0 16px;font-size:22px;font-weight:500}
+.rmeta{display:flex;gap:12px;align-items:center;border-bottom:1px solid var(--line);padding-bottom:16px}
+.rmeta .who{flex:1}.rmeta .who b{display:block}.rmeta .who span{color:var(--muted);font-size:13px}
+.rbody{white-space:pre-wrap;line-height:1.7;padding-top:20px;font-size:15px}
+.chip{display:inline-block;background:var(--chip);color:var(--blue-dark);border-radius:12px;
+padding:3px 10px;font-size:12px;margin-right:6px}
+#toast{position:fixed;left:24px;bottom:24px;background:#202124;color:#fff;border-radius:8px;
+padding:12px 18px;font-size:14px;opacity:0;transition:.25s;pointer-events:none}
+#toast.show{opacity:1}
+a.glink{color:var(--blue);text-decoration:none;font-size:13px}
+@media(max-width:900px){main{grid-template-columns:1fr}.reader{display:none}aside{display:none}
+.list{border-radius:16px}.domain{display:none}}
+</style></head><body>
+<header>
+  <div class="logo"><span class="mark">🍂</span>WinterMail</div>
+  <div class="search">🔍<input id="q" placeholder="搜索邮箱或邮件" oninput="render()"></div>
+  <div class="domain" id="domain"></div>
+</header>
+<main>
+  <aside>
+    <button class="compose" onclick="createBox()">✏️ 生成新邮箱</button>
+    <div class="nav">📥 <b>收件箱</b> · 临时邮箱</div>
+    <div class="nav">⏳ 每个邮箱有效期 7 天</div>
+    <div class="nav">🧹 到期自动销毁</div>
+    <h3>我的邮箱 <span id="count"></span></h3>
+    <div id="boxes"></div>
+  </aside>
+  <section class="list">
+    <div class="toolbar"><span class="title" id="listTitle">收件箱</span>
+      <button class="ghost" onclick="loadAll()">↻ 刷新</button></div>
+    <div id="msgs"></div>
+  </section>
+  <section class="reader" id="reader">
+    <div class="empty"><div class="big">📬</div>选择一封邮件查看<br>
+    <span style="font-size:13px">生成的邮箱可用于注册 Google 等账号，验证码会显示在这里</span></div>
+  </section>
+</main>
+<div id="toast"></div>
+<script>
+let boxes=[],msgs=[],selAddr=null,selMsg=-1,domain='';
+const $=id=>document.getElementById(id);
+const esc=s=>(s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function toast(t){const e=$('toast');e.textContent=t;e.classList.add('show');
+  setTimeout(()=>e.classList.remove('show'),2200)}
+async function api(p,o){const r=await fetch(p,o);return r.json()}
+function remain(ts){const s=ts-Date.now()/1000;if(s<=0)return'已到期';
+  const d=Math.floor(s/86400),h=Math.floor(s%86400/3600);
+  return d>0?('剩 '+d+' 天 '+h+' 小时'):('剩 '+h+' 小时')}
+function fmt(ts){const d=new Date(ts*1000),now=new Date();
+  return d.toDateString()===now.toDateString()
+    ?d.toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})
+    :d.toLocaleDateString([],{month:'numeric',day:'numeric'})}
+async function loadAll(){
+  const d=await api('/api/mailboxes');boxes=d.mailboxes;domain=d.domain;
+  $('domain').textContent='@'+domain+' · 最多 '+d.max_active+' 个';
+  if(!selAddr&&boxes.length)selAddr=boxes[0].address;
+  if(selAddr&&!boxes.find(b=>b.address===selAddr))selAddr=boxes[0]?.address||null;
+  await loadMsgs();render();
+}
+async function loadMsgs(){
+  if(!selAddr){msgs=[];return}
+  const d=await api('/api/mailboxes/'+encodeURIComponent(selAddr)+'/messages');
+  msgs=d.messages||[];
+}
 async function createBox(){
   const d=await api('/api/mailboxes',{method:'POST'});
-  document.getElementById('tip').textContent=d.error||('已生成 '+d.address);
-  load();
+  if(d.error){toast(d.error);return}
+  selAddr=d.address;toast('已生成 '+d.address);await loadAll();
 }
-async function load(){
-  const d=await api('/api/mailboxes');
-  const el=document.getElementById('list');
-  el.innerHTML=d.mailboxes.map(m=>`
-    <div class="card"><div class="addr">${m.address}</div>
-    <div class="meta">到期：${new Date(m.expires_at*1000).toLocaleString()}
-    · ${m.message_count} 封邮件
-    <button onclick="showMsgs('${m.address}')">查看收件箱</button>
-    <button onclick="navigator.clipboard.writeText('${m.address}')">复制地址</button>
-    <a href="https://accounts.google.com/signup" target="_blank"
-       style="color:#ffc98a">用此邮箱注册 Google 账号</a></div>
-    <div id="msgs-${CSS.escape(m.address)}"></div></div>`).join('')
-    || '<p class="sub">还没有邮箱，点上面生成一个。</p>';
+async function pick(addr){selAddr=addr;selMsg=-1;await loadMsgs();render()}
+function render(){
+  const q=$('q').value.trim().toLowerCase();
+  $('count').textContent='('+boxes.length+')';
+  $('boxes').innerHTML=boxes.filter(b=>!q||b.address.includes(q)).map(b=>`
+    <div class="box ${b.address===selAddr?'sel':''}" onclick="pick('${b.address}')">
+      <div class="a">${esc(b.address)}</div>
+      <div class="m"><span>${remain(b.expires_at)}</span>
+      <span class="badge">${b.message_count}</span></div></div>`).join('')
+    ||'<div class="empty">还没有邮箱<br>点上方生成一个</div>';
+  $('listTitle').textContent=selAddr||'收件箱';
+  const list=msgs.filter(m=>!q||(m.subject+m.from+m.text).toLowerCase().includes(q));
+  $('msgs').innerHTML=(selAddr?`<div class="toolbar" style="border-bottom:1px solid #eef1f6">
+      <button class="ghost" onclick="copyAddr()">复制地址</button>
+      <a class="glink" href="https://accounts.google.com/signup" target="_blank">用此邮箱注册 Google</a>
+      <button class="ghost" onclick="delBox()">删除邮箱</button></div>`:'')
+    +(list.map((m,i)=>`
+    <div class="msg ${i===selMsg?'sel':''}" onclick="openMsg(${i})">
+      <div class="avatar">${esc((m.from||'?')[0].toUpperCase())}</div>
+      <div style="min-width:0;flex:1">
+        <div class="from"><span>${esc(m.from||'未知发件人')}</span>
+        <span class="time">${fmt(m.received_at)}</span></div>
+        <div class="subj">${esc(m.subject||'(无主题)')}</div>
+        <div class="prev">${esc(m.text||'')}</div>
+      </div></div>`).join('')
+    ||'<div class="empty"><div class="big">📭</div>收件箱是空的<br><span style="font-size:13px">把地址填到注册页面，验证码会来到这里</span></div>');
 }
-async function showMsgs(addr){
-  const d=await api('/api/mailboxes/'+encodeURIComponent(addr)+'/messages');
-  document.getElementById('msgs-'+CSS.escape(addr)).innerHTML=
-    d.messages.map(m=>`<div class="msg"><b>${m.subject||'(无主题)'}</b>
-    <div class="meta">${m.from} · ${new Date(m.received_at*1000).toLocaleString()}</div>
-    <pre>${(m.text||'').replace(/</g,'&lt;')}</pre></div>`).join('')
-    || '<p class="meta">收件箱是空的。</p>';
+function openMsg(i){
+  selMsg=i;const m=msgs[i];render();
+  $('reader').innerHTML=`<h2>${esc(m.subject||'(无主题)')}</h2>
+    <div class="rmeta"><div class="avatar">${esc((m.from||'?')[0].toUpperCase())}</div>
+    <div class="who"><b>${esc(m.from||'未知发件人')}</b>
+    <span>发送至 ${esc(selAddr)} · ${new Date(m.received_at*1000).toLocaleString()}</span></div>
+    <span class="chip">临时邮箱</span></div>
+    <div class="rbody">${esc(m.text||'')}</div>`;
 }
-load();
-</script></body></html>"""
+function copyAddr(){navigator.clipboard.writeText(selAddr);toast('已复制 '+selAddr)}
+async function delBox(){
+  if(!confirm('删除 '+selAddr+'？邮件会一起销毁。'))return;
+  await api('/api/mailboxes/'+encodeURIComponent(selAddr),{method:'DELETE'});
+  selAddr=null;selMsg=-1;toast('已删除');await loadAll();
+}
+loadAll();setInterval(loadAll,30000);
+</script></body></html>
+"""
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -217,6 +326,24 @@ class Handler(BaseHTTPRequestHandler):
                 return
         self.send_json({"error": "not found"}, 404)
 
+
+
+    def do_DELETE(self):
+        path = urlparse(self.path).path
+        prefix = "/api/mailboxes/"
+        if path.startswith(prefix):
+            addr = unquote(path[len(prefix):])
+            with LOCK:
+                db = load()
+                if addr in db["mailboxes"]:
+                    del db["mailboxes"][addr]
+                    db["messages"] = [m for m in db["messages"] if m["to"] != addr]
+                    save(db)
+                    self.send_json({"ok": True})
+                    return
+            self.send_json({"error": "mailbox not found"}, 404)
+            return
+        self.send_json({"error": "not found"}, 404)
 
 if __name__ == "__main__":
     print(f"temp-mail listening on :{PORT}, domain @{MAIL_DOMAIN}, "
