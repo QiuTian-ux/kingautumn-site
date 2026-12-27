@@ -120,8 +120,18 @@ padding:3px 10px;font-size:12px;margin-right:6px}
 padding:12px 18px;font-size:14px;opacity:0;transition:.25s;pointer-events:none}
 #toast.show{opacity:1}
 a.glink{color:var(--blue);text-decoration:none;font-size:13px}
-@media(max-width:900px){main{grid-template-columns:1fr}.reader{display:none}aside{display:none}
-.list{border-radius:16px}.domain{display:none}}
+a.gbtn{background:var(--blue);color:#fff;text-decoration:none;font-size:13px;font-weight:600;
+border-radius:18px;padding:7px 14px;white-space:nowrap}
+a.gbtn:hover{background:var(--blue-dark)}
+@media(max-width:900px){
+main{grid-template-columns:1fr;grid-template-rows:auto minmax(240px,1fr) auto;overflow:auto}
+aside{border-radius:16px;padding:12px}
+aside .nav{display:none}
+#boxes{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}
+.box{min-width:230px;border:1px solid var(--line)}
+.list{border-left:1px solid var(--line);border-radius:16px;margin-top:10px}
+.reader{border-left:1px solid var(--line);border-radius:16px;margin-top:10px;min-height:260px}
+.domain{display:none}header{padding:0 12px}.search{padding:8px 14px}}
 </style></head><body>
 <header>
   <div class="logo"><span class="mark">🍂</span>WinterMail</div>
@@ -187,13 +197,18 @@ function render(){
     <div class="box ${b.address===selAddr?'sel':''}" onclick="pick('${b.address}')">
       <div class="a">${esc(b.address)}</div>
       <div class="m"><span>${remain(b.expires_at)}</span>
-      <span class="badge">${b.message_count}</span></div></div>`).join('')
+      <span class="badge">${b.message_count}</span></div>
+      <div style="margin-top:6px;display:flex;gap:6px">
+        <button class="ghost" onclick="event.stopPropagation();navigator.clipboard.writeText('${b.address}');toast('已复制 ${b.address}')">复制</button>
+        <a class="gbtn" href="https://accounts.google.com/signup" target="_blank"
+           onclick="event.stopPropagation();navigator.clipboard.writeText('${b.address}');toast('地址已复制，粘贴到 Google 注册页')">注册 Google</a>
+      </div></div>`).join('')
     ||'<div class="empty">还没有邮箱<br>点上方生成一个</div>';
   $('listTitle').textContent=selAddr||'收件箱';
   const list=msgs.filter(m=>!q||(m.subject+m.from+m.text).toLowerCase().includes(q));
   $('msgs').innerHTML=(selAddr?`<div class="toolbar" style="border-bottom:1px solid #eef1f6">
       <button class="ghost" onclick="copyAddr()">复制地址</button>
-      <a class="glink" href="https://accounts.google.com/signup" target="_blank">用此邮箱注册 Google</a>
+      <a class="gbtn" href="https://accounts.google.com/signup" target="_blank" onclick="copyAddr()">用此邮箱注册 Google</a>
       <button class="ghost" onclick="delBox()">删除邮箱</button></div>`:'')
     +(list.map((m,i)=>`
     <div class="msg ${i===selMsg?'sel':''}" onclick="openMsg(${i})">
