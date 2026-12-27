@@ -266,19 +266,28 @@ async function initAccount(){
     el.innerHTML=`<span style="font-size:14px;margin-right:8px">${esc(me.name||me.email)}</span>
       <button class="ghost" onclick="logout()">退出</button>`;
   }else if(cfg.google_client_id){
-    el.innerHTML='<div id="gbtn"></div>';
-    const render=()=>google.accounts.id.renderButton($('gbtn'),
-      {theme:'outline',size:'medium',text:'signin_with',shape:'pill'});
-    if(window.google)render();else window.addEventListener('load',render);
-    const init=()=>google.accounts.id.initialize({client_id:cfg.google_client_id,
-      callback:async r=>{
-        const d=await api('/api/auth/google',{method:'POST',
-          headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({credential:r.credential})});
-        if(d.error){toast(d.error);return}
-        toast('已登录 '+(d.user.name||d.user.email));selAddr=null;await initAccount();await loadAll();
-      }});
-    if(window.google)init();else window.addEventListener('load',init);
+    el.innerHTML='<button class="ghost" id="glogin">Google 登录</button><span id="gbtn" style="display:none"></span>';
+    const startGoogle=()=>{
+      if(!window.google||!google.accounts||!google.accounts.id)return false;
+      google.accounts.id.initialize({client_id:cfg.google_client_id,
+        callback:async r=>{
+          const d=await api('/api/auth/google',{method:'POST',
+            headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({credential:r.credential})});
+          if(d.error){toast(d.error);return}
+          toast('已登录 '+(d.user.name||d.user.email));selAddr=null;await initAccount();await loadAll();
+        }});
+      google.accounts.id.renderButton($('gbtn'),
+        {theme:'outline',size:'medium',text:'signin_with',shape:'pill'});
+      $('gbtn').style.display='block';
+      const b=$('glogin');if(b)b.remove();
+      return true;
+    };
+    if(!startGoogle()){
+      let tries=0;const iv=setInterval(()=>{if(startGoogle()||++tries>50)clearInterval(iv)},200);
+      const b=$('glogin');
+      if(b)b.onclick=()=>toast('Google 登录组件加载中，稍后再点');
+    }
   }else{
     el.innerHTML='<button class="ghost" id="loginPending">Google 登录</button>';
     document.getElementById('loginPending').onclick=()=>toast('Google 登录待配置 OAuth 客户端');
