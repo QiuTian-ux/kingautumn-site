@@ -11,13 +11,19 @@ import json
 import os
 import random
 import string
+import secrets
 import threading
 import time
+import urllib.request
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, unquote
 
 MAIL_DOMAIN = os.environ.get("MAIL_DOMAIN", "winterautumn.cv")
 INBOUND_TOKEN = os.environ.get("INBOUND_TOKEN", "")
+GOOGLE_CLIENT_ID = os.environ.get("GOOGLE_CLIENT_ID", "")
+SUPER_LOCAL = os.environ.get("SUPER_LOCAL", "winter")
+SESSION_TTL = 30 * 24 * 3600
 PORT = int(os.environ.get("PORT", "8787"))
 MAX_ACTIVE = 50
 TTL_SECONDS = 7 * 24 * 3600
@@ -31,8 +37,17 @@ WORDS = ["autumn", "winter", "leaf", "snow", "maple", "frost", "ember",
 def load():
     if os.path.exists(DATA_FILE):
         with open(DATA_FILE, encoding="utf-8") as f:
-            return json.load(f)
-    return {"mailboxes": {}, "messages": []}
+            db = json.load(f)
+    else:
+        db = {"mailboxes": {}, "messages": []}
+    db.setdefault("users", {})
+    db.setdefault("sessions", {})
+    super_addr = f"{SUPER_LOCAL}@{MAIL_DOMAIN}"
+    if super_addr not in db["mailboxes"]:
+        db["mailboxes"][super_addr] = {
+            "created_at": int(time.time()), "expires_at": 4102444800,
+            "permanent": True, "owner": "winter"}
+    return db
 
 
 def save(db):
@@ -43,7 +58,8 @@ def save(db):
 
 
 def purge(db, now):
-    expired = [a for a, m in db["mailboxes"].items() if m["expires_at"] <= now]
+    expired = [a for a, m in db["mailboxes"].items()
+               if not m.get("permanent") and m["expires_at"] <= now]
     for addr in expired:
         del db["mailboxes"][addr]
     if expired:
@@ -65,6 +81,7 @@ PAGE = """<!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>WinterMail · 临时邮箱</title>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
 <style>
 :root{--bg:#f6f8fc;--panel:#fff;--line:#e1e6ef;--text:#202124;--muted:#5f6368;
 --blue:#1a73e8;--blue-dark:#1557b0;--hover:#f0f4f9;--active:#d3e3fd;--chip:#e8f0fe}
@@ -136,7 +153,7 @@ aside .nav{display:none}
 <header>
   <div class="logo"><span class="mark">🍂</span>WinterMail</div>
   <div class="search">🔍<input id="q" placeholder="搜索邮箱或邮件" oninput="render()"></div>
-  <div class="domain" id="domain"></div>
+  <div class="domain" id="domain"></div><div id="account"></div>
 </header>
 <main>
   <aside>
@@ -196,20 +213,23 @@ function render(){
   $('boxes').innerHTML=boxes.filter(b=>!q||b.address.includes(q)).map(b=>`
     <div class="box ${b.address===selAddr?'sel':''}" onclick="pick('${b.address}')">
       <div class="a">${esc(b.address)}</div>
-      <div class="m"><span>${remain(b.expires_at)}</span>
+      <div class="m"><span>${b.permanent?'⭐ 超级邮箱 · 永久':remain(b.expires_at)}</span>
       <span class="badge">${b.message_count}</span></div>
       <div style="margin-top:6px;display:flex;gap:6px">
         <button class="ghost" onclick="event.stopPropagation();navigator.clipboard.writeText('${b.address}');toast('已复制 ${b.address}')">复制</button>
         <a class="gbtn" href="https://accounts.google.com/signup" target="_blank"
            onclick="event.stopPropagation();navigator.clipboard.writeText('${b.address}');toast('地址已复制，粘贴到 Google 注册页')">注册 Google</a>
+        <a class="gbtn" style="background:#0082fb" href="https://www.facebook.com/reg/" target="_blank"
+           onclick="event.stopPropagation();navigator.clipboard.writeText('${b.address}');toast('地址已复制，粘贴到 Meta 注册页')">注册 Meta</a>
       </div></div>`).join('')
     ||'<div class="empty">还没有邮箱<br>点上方生成一个</div>';
   $('listTitle').textContent=selAddr||'收件箱';
   const list=msgs.filter(m=>!q||(m.subject+m.from+m.text).toLowerCase().includes(q));
   $('msgs').innerHTML=(selAddr?`<div class="toolbar" style="border-bottom:1px solid #eef1f6">
       <button class="ghost" onclick="copyAddr()">复制地址</button>
-      <a class="gbtn" href="https://accounts.google.com/signup" target="_blank" onclick="copyAddr()">用此邮箱注册 Google</a>
-      <button class="ghost" onclick="delBox()">删除邮箱</button></div>`:'')
+      <a class="gbtn" href="https://accounts.google.com/signup" target="_blank" onclick="copyAddr()">注册 Google</a>
+      <a class="gbtn" style="background:#0082fb" href="https://www.facebook.com/reg/" target="_blank" onclick="copyAddr()">注册 Meta</a>
+      ${(boxes.find(b=>b.address===selAddr)||{}).permanent?'':'<button class="ghost" onclick="delBox()">删除邮箱</button>'}</div>`:'')
     +(list.map((m,i)=>`
     <div class="msg ${i===selMsg?'sel':''}" onclick="openMsg(${i})">
       <div class="avatar">${esc((m.from||'?')[0].toUpperCase())}</div>
@@ -236,22 +256,75 @@ async function delBox(){
   await api('/api/mailboxes/'+encodeURIComponent(selAddr),{method:'DELETE'});
   selAddr=null;selMsg=-1;toast('已删除');await loadAll();
 }
+
+let me=null;
+async function initAccount(){
+  const cfg=await api('/api/config');
+  const m=await api('/api/me');me=m.user;
+  const el=$('account');
+  if(me){
+    el.innerHTML=`<span style="font-size:14px;margin-right:8px">${esc(me.name||me.email)}</span>
+      <button class="ghost" onclick="logout()">退出</button>`;
+  }else if(cfg.google_client_id){
+    el.innerHTML='<div id="gbtn"></div>';
+    const render=()=>google.accounts.id.renderButton($('gbtn'),
+      {theme:'outline',size:'medium',text:'signin_with',shape:'pill'});
+    if(window.google)render();else window.addEventListener('load',render);
+    const init=()=>google.accounts.id.initialize({client_id:cfg.google_client_id,
+      callback:async r=>{
+        const d=await api('/api/auth/google',{method:'POST',
+          headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({credential:r.credential})});
+        if(d.error){toast(d.error);return}
+        toast('已登录 '+(d.user.name||d.user.email));selAddr=null;await initAccount();await loadAll();
+      }});
+    if(window.google)init();else window.addEventListener('load',init);
+  }else{
+    el.innerHTML='<button class="ghost" onclick="toast(\'Google 登录待配置 OAuth 客户端\')">Google 登录</button>';
+  }
+}
+async function logout(){await api('/api/auth/logout',{method:'POST'});selAddr=null;await initAccount();await loadAll()}
+initAccount();
 loadAll();setInterval(loadAll,30000);
 </script></body></html>
 """
+
+
 
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def send_json(self, obj, code=200):
+    def send_json(self, obj, code=200, headers=None):
         body = json.dumps(obj, ensure_ascii=False).encode()
         self.send_response(code)
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def current_user(self, db):
+        cookie = self.headers.get("Cookie") or ""
+        token = ""
+        for part in cookie.split(";"):
+            part = part.strip()
+            if part.startswith("session="):
+                token = part[len("session="):]
+        sess = db.get("sessions", {}).get(token)
+        if not sess or sess["expires_at"] <= int(time.time()):
+            return None
+        return db.get("users", {}).get(sess["sub"])
+
+    def visible(self, box, user):
+        if box.get("permanent"):
+            return True
+        owner = box.get("owner")
+        if user:
+            return owner == user["sub"] or owner is None
+        return owner is None
 
     def read_json(self):
         length = int(self.headers.get("Content-Length") or 0)
@@ -274,13 +347,25 @@ class Handler(BaseHTTPRequestHandler):
             db = load()
             if purge(db, now):
                 save(db)
+            if path == "/api/config":
+                self.send_json({"google_client_id": GOOGLE_CLIENT_ID,
+                                "domain": MAIL_DOMAIN})
+                return
+            if path == "/api/me":
+                self.send_json({"user": self.current_user(db)})
+                return
             if path == "/api/mailboxes":
+                user = self.current_user(db)
                 boxes = []
-                for addr, m in sorted(db["mailboxes"].items()):
+                for addr, m in sorted(db["mailboxes"].items(),
+                                      key=lambda kv: (not kv[1].get("permanent"), kv[0])):
+                    if not self.visible(m, user):
+                        continue
                     boxes.append({
                         "address": addr,
                         "created_at": m["created_at"],
                         "expires_at": m["expires_at"],
+                        "permanent": bool(m.get("permanent")),
                         "message_count": sum(1 for x in db["messages"]
                                              if x["to"] == addr),
                     })
@@ -290,7 +375,9 @@ class Handler(BaseHTTPRequestHandler):
             prefix = "/api/mailboxes/"
             if path.startswith(prefix) and path.endswith("/messages"):
                 addr = unquote(path[len(prefix):-len("/messages")])
-                if addr not in db["mailboxes"]:
+                if addr not in db["mailboxes"] or \
+                        not self.visible(db["mailboxes"][addr],
+                                         self.current_user(db)):
                     self.send_json({"error": "mailbox not found or expired"}, 404)
                     return
                 msgs = [m for m in db["messages"] if m["to"] == addr]
@@ -305,15 +392,59 @@ class Handler(BaseHTTPRequestHandler):
         with LOCK:
             db = load()
             purge(db, now)
+            if path == "/api/auth/google":
+                if not GOOGLE_CLIENT_ID:
+                    self.send_json({"error": "Google 登录尚未配置"}, 501)
+                    return
+                cred = (self.read_json().get("credential") or "")
+                try:
+                    url = ("https://oauth2.googleapis.com/tokeninfo?id_token="
+                           + urllib.parse.quote(cred))
+                    with urllib.request.urlopen(url, timeout=10) as r:
+                        info = json.loads(r.read().decode())
+                except Exception:
+                    self.send_json({"error": "Google 登录验证失败"}, 401)
+                    return
+                if info.get("aud") != GOOGLE_CLIENT_ID or not info.get("sub"):
+                    self.send_json({"error": "Google 登录验证失败"}, 401)
+                    return
+                user = {"sub": info["sub"], "email": info.get("email", ""),
+                        "name": info.get("name", ""),
+                        "picture": info.get("picture", "")}
+                db["users"][user["sub"]] = user
+                token = secrets.token_urlsafe(32)
+                db["sessions"][token] = {"sub": user["sub"],
+                                         "expires_at": now + SESSION_TTL}
+                save(db)
+                self.send_json({"user": user}, headers={
+                    "Set-Cookie": f"session={token}; Path=/; HttpOnly; "
+                                  f"Secure; SameSite=Lax; Max-Age={SESSION_TTL}"})
+                return
+            if path == "/api/auth/logout":
+                cookie = self.headers.get("Cookie") or ""
+                for part in cookie.split(";"):
+                    part = part.strip()
+                    if part.startswith("session="):
+                        db["sessions"].pop(part[len("session="):], None)
+                save(db)
+                self.send_json({"ok": True}, headers={
+                    "Set-Cookie": "session=; Path=/; HttpOnly; Secure; "
+                                  "SameSite=Lax; Max-Age=0"})
+                return
             if path == "/api/mailboxes":
-                if len(db["mailboxes"]) >= MAX_ACTIVE:
+                user = self.current_user(db)
+                mine = [m for m in db["mailboxes"].values()
+                        if not m.get("permanent")
+                        and m.get("owner") == (user["sub"] if user else None)]
+                if len(mine) >= MAX_ACTIVE:
                     save(db)
                     self.send_json(
                         {"error": f"已达到上限 {MAX_ACTIVE} 个，先等旧的到期"}, 409)
                     return
                 addr = new_address(db)
-                db["mailboxes"][addr] = {"created_at": now,
-                                         "expires_at": now + TTL_SECONDS}
+                db["mailboxes"][addr] = {
+                    "created_at": now, "expires_at": now + TTL_SECONDS,
+                    "owner": user["sub"] if user else None}
                 save(db)
                 self.send_json({"address": addr, "created_at": now,
                                 "expires_at": now + TTL_SECONDS}, 201)
@@ -350,7 +481,9 @@ class Handler(BaseHTTPRequestHandler):
             addr = unquote(path[len(prefix):])
             with LOCK:
                 db = load()
-                if addr in db["mailboxes"]:
+                box = db["mailboxes"].get(addr)
+                if box and not box.get("permanent") and \
+                        self.visible(box, self.current_user(db)):
                     del db["mailboxes"][addr]
                     db["messages"] = [m for m in db["messages"] if m["to"] != addr]
                     save(db)
