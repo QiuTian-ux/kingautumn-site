@@ -280,7 +280,8 @@ async function initAccount(){
       }});
     if(window.google)init();else window.addEventListener('load',init);
   }else{
-    el.innerHTML='<button class="ghost" onclick="toast(\'Google 登录待配置 OAuth 客户端\')">Google 登录</button>';
+    el.innerHTML='<button class="ghost" id="loginPending">Google 登录</button>';
+    document.getElementById('loginPending').onclick=()=>toast('Google 登录待配置 OAuth 客户端');
   }
 }
 async function logout(){await api('/api/auth/logout',{method:'POST'});selAddr=null;await initAccount();await loadAll()}
