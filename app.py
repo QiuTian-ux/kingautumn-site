@@ -141,14 +141,34 @@ a.gbtn{background:var(--blue);color:#fff;text-decoration:none;font-size:13px;fon
 border-radius:18px;padding:7px 14px;white-space:nowrap}
 a.gbtn:hover{background:var(--blue-dark)}
 @media(max-width:900px){
-main{grid-template-columns:1fr;grid-template-rows:auto minmax(240px,1fr) auto;overflow:auto}
-aside{border-radius:16px;padding:12px}
-aside .nav{display:none}
-#boxes{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px}
-.box{min-width:230px;border:1px solid var(--line)}
-.list{border-left:1px solid var(--line);border-radius:16px;margin-top:10px}
-.reader{border-left:1px solid var(--line);border-radius:16px;margin-top:10px;min-height:260px}
-.domain{display:none}header{padding:0 12px}.search{padding:8px 14px}}
+  body{height:100dvh}
+  header{height:auto;flex-wrap:wrap;gap:8px 10px;padding:10px 12px 8px}
+  .logo{font-size:19px}.logo .mark{width:32px;height:32px;font-size:17px}
+  #account{margin-left:auto}
+  .search{order:3;flex:1 1 100%;max-width:none;padding:9px 14px}
+  .domain{display:none}
+  main{display:flex;flex-direction:column;padding:0 10px 10px;gap:10px;overflow:hidden}
+  aside{flex:none;border-radius:16px;padding:12px}
+  aside .nav{display:none}
+  .compose{margin-bottom:10px;padding:12px}
+  aside h3{margin:4px 2px 8px}
+  #boxes{display:flex;gap:8px;overflow-x:auto;padding-bottom:6px;scroll-snap-type:x mandatory;
+    -webkit-overflow-scrolling:touch}
+  .box{min-width:248px;max-width:248px;border:1px solid var(--line);margin:0;scroll-snap-align:start}
+  .box.sel{border-color:var(--blue)}
+  .list{flex:1;border-left:1px solid var(--line);border-radius:16px}
+  .toolbar{flex-wrap:wrap;padding:10px 12px}
+  .toolbar .title{flex:1 1 100%;font-size:14px}
+  .msg{padding:12px}
+  .msg .prev{max-width:none}
+  .reader{position:fixed;inset:0;z-index:50;border:0;border-radius:0;padding:18px;
+    transform:translateX(100%);transition:transform .25s ease}
+  body.reading .reader{transform:none}
+  #toast{left:16px;right:16px;bottom:16px;text-align:center}
+}
+.backbtn{display:none;background:transparent;border:1px solid var(--line);border-radius:18px;
+  padding:7px 16px;cursor:pointer;font-size:14px}
+@media(max-width:900px){.backbtn{display:inline-block}}
 </style></head><body>
 <header>
   <div class="logo"><span class="mark">🍂</span>WinterMail</div>
@@ -206,7 +226,7 @@ async function createBox(){
   if(d.error){toast(d.error);return}
   selAddr=d.address;toast('已生成 '+d.address);await loadAll();
 }
-async function pick(addr){selAddr=addr;selMsg=-1;await loadMsgs();render()}
+async function pick(addr){selAddr=addr;selMsg=-1;closeReader();await loadMsgs();render()}
 function render(){
   const q=$('q').value.trim().toLowerCase();
   $('count').textContent='('+boxes.length+')';
@@ -242,14 +262,15 @@ function render(){
     ||'<div class="empty"><div class="big">📭</div>收件箱是空的<br><span style="font-size:13px">把地址填到注册页面，验证码会来到这里</span></div>');
 }
 function openMsg(i){
-  selMsg=i;const m=msgs[i];render();
-  $('reader').innerHTML=`<h2>${esc(m.subject||'(无主题)')}</h2>
+  selMsg=i;const m=msgs[i];render();document.body.classList.add('reading');
+  $('reader').innerHTML=`<button class="backbtn" onclick="closeReader()">← 返回列表</button><h2>${esc(m.subject||'(无主题)')}</h2>
     <div class="rmeta"><div class="avatar">${esc((m.from||'?')[0].toUpperCase())}</div>
     <div class="who"><b>${esc(m.from||'未知发件人')}</b>
     <span>发送至 ${esc(selAddr)} · ${new Date(m.received_at*1000).toLocaleString()}</span></div>
     <span class="chip">临时邮箱</span></div>
     <div class="rbody">${esc(m.text||'')}</div>`;
 }
+function closeReader(){document.body.classList.remove('reading')}
 function copyAddr(){navigator.clipboard.writeText(selAddr);toast('已复制 '+selAddr)}
 async function delBox(){
   if(!confirm('删除 '+selAddr+'？邮件会一起销毁。'))return;
